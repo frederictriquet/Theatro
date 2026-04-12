@@ -343,18 +343,19 @@
 		<div class="ai-body">
 			<div class="ai-actions">
 				<button class="ai-btn" onclick={() => callAi('ch_deepen')} disabled={!!aiLoading}>
-					{aiLoading === 'ch_deepen' ? '…' : 'Approfondis la psychologie'}
+					Approfondis la psychologie
 				</button>
 				<button class="ai-btn" onclick={() => callAi('ch_contradiction')} disabled={!!aiLoading}>
-					{aiLoading === 'ch_contradiction' ? '…' : 'Contradiction principale'}
+					Contradiction principale
 				</button>
 				<button class="ai-btn" onclick={() => callAi('ch_arc')} disabled={!!aiLoading}>
-					{aiLoading === 'ch_arc' ? '…' : 'Arc scène par scène'}
+					Arc scène par scène
 				</button>
 				<button class="ai-btn" onclick={() => callAi('ch_tensions')} disabled={!!aiLoading}>
-					{aiLoading === 'ch_tensions' ? '…' : 'Tensions relationnelles'}
+					Tensions relationnelles
 				</button>
 			</div>
+			{#if aiLoading}<div class="ai-spinner" aria-label="Chargement…"></div>{/if}
 			{#if aiError}<p class="ai-error">{aiError}</p>{/if}
 			{#if aiResult?.format === 'text'}
 				<div class="ai-result">

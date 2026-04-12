@@ -268,12 +268,13 @@
 		<div class="ai-body">
 			<div class="ai-actions">
 				<button class="ai-btn" onclick={() => callAi('ov_analyze')} disabled={!!aiLoading}>
-					{aiLoading === 'ov_analyze' ? '…' : 'Analyser la pièce'}
+					Analyser la pièce
 				</button>
 				<button class="ai-btn" onclick={() => callAi('ov_gaps')} disabled={!!aiLoading}>
-					{aiLoading === 'ov_gaps' ? '…' : 'Zones floues'}
+					Zones floues
 				</button>
 			</div>
+			{#if aiLoading}<div class="ai-spinner" aria-label="Chargement…"></div>{/if}
 			{#if aiError}<p class="ai-error">{aiError}</p>{/if}
 			{#if aiResult?.format === 'text'}
 				<div class="ai-result">

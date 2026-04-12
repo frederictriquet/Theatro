@@ -638,16 +638,16 @@
 					{:else}
 						<div class="ai-tab-actions">
 							<button class="ai-btn" onclick={() => callAi('rd_continue')} disabled={!!aiLoading}>
-								{aiLoading === 'rd_continue' ? '…' : 'Continue ce dialogue'}
+								Continue ce dialogue
 							</button>
 							<button class="ai-btn" onclick={() => callAi('rd_coherent')} disabled={!!aiLoading}>
-								{aiLoading === 'rd_coherent' ? '…' : 'Est-ce cohérent ?'}
+								Est-ce cohérent ?
 							</button>
 							<button class="ai-btn" onclick={() => callAi('rd_rhythm')} disabled={!!aiLoading}>
-								{aiLoading === 'rd_rhythm' ? '…' : 'Rythme de la scène'}
+								Rythme de la scène
 							</button>
 							<button class="ai-btn" onclick={() => callAi('rd_stage_dir')} disabled={!!aiLoading}>
-								{aiLoading === 'rd_stage_dir' ? '…' : 'Suggère une didascalie'}
+								Suggère une didascalie
 							</button>
 						</div>
 						<!-- Sélecteur de bloc pour "Réécris réplique" -->
@@ -664,9 +664,10 @@
 							<button class="ai-btn"
 								onclick={() => callAi('rd_rewrite', { blockId: aiSelectedBlockId })}
 								disabled={!!aiLoading || !aiSelectedBlockId}>
-								{aiLoading === 'rd_rewrite' ? '…' : 'Réécris'}
+								Réécris
 							</button>
 						</div>
+						{#if aiLoading}<div class="ai-spinner" aria-label="Chargement…"></div>{/if}
 						{#if aiError}<p class="ai-error" style="margin-top:8px">{aiError}</p>{/if}
 						{#if aiResult}
 							<div class="ai-result" style="margin-top:10px">

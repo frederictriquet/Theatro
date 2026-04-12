@@ -25,20 +25,7 @@ export const load: PageServerLoad = async ({ params, depends }) => {
 };
 
 export const actions: Actions = {
-	create: async ({ params }) => {
-		const [{ total }] = await db
-			.select({ total: count() })
-			.from(ideas)
-			.where(eq(ideas.projectId, params.projet));
-
-		await db.insert(ideas).values({
-			projectId: params.projet,
-			content: '',
-			position: total,
-		});
-	},
-
-	createFromText: async ({ params, request }) => {
+	create: async ({ params, request }) => {
 		const data = await request.formData();
 		const content = (data.get('content') as string)?.trim() || '';
 

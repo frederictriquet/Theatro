@@ -511,20 +511,21 @@
 			</div>
 			<div class="ai-actions">
 				<button class="ai-btn" onclick={() => callAi('st_balance')} disabled={!!aiLoading}>
-					{aiLoading === 'st_balance' ? '…' : 'Équilibre dramatique'}
+					Équilibre dramatique
 				</button>
 				<button class="ai-btn" onclick={() => callAi('st_missing')} disabled={!!aiLoading}>
-					{aiLoading === 'st_missing' ? '…' : 'Que manque-t-il ?'}
+					Que manque-t-il ?
 				</button>
 				<button class="ai-btn" onclick={() => callAi('st_alternative')} disabled={!!aiLoading}>
-					{aiLoading === 'st_alternative' ? '…' : 'Découpage alternatif'}
+					Découpage alternatif
 				</button>
 				<button class="ai-btn"
 					onclick={() => callAi('st_develop', { sceneId: aiSelectedSceneId })}
 					disabled={!!aiLoading || !aiSelectedSceneId}>
-					{aiLoading === 'st_develop' ? '…' : 'Développe cette scène'}
+					Développe cette scène
 				</button>
 			</div>
+			{#if aiLoading}<div class="ai-spinner" aria-label="Chargement…"></div>{/if}
 			{#if aiError}<p class="ai-error">{aiError}</p>{/if}
 			{#if aiResult}
 				<div class="ai-result">

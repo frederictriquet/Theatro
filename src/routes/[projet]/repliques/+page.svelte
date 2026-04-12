@@ -354,24 +354,25 @@
 				<button class="ai-btn"
 					onclick={() => callAi('li_next', { lineId: aiSelectedLineId })}
 					disabled={!!aiLoading || !aiSelectedLineId}>
-					{aiLoading === 'li_next' ? '…' : 'Propose une suite'}
+					Propose une suite
 				</button>
 				<button class="ai-btn"
 					onclick={() => callAi('li_rewrite', { lineId: aiSelectedLineId })}
 					disabled={!!aiLoading || !aiSelectedLineId}>
-					{aiLoading === 'li_rewrite' ? '…' : 'Réécris dans un autre registre'}
+					Réécris dans un autre registre
 				</button>
 				<button class="ai-btn"
 					onclick={() => callAi('li_coherent', { lineId: aiSelectedLineId })}
 					disabled={!!aiLoading || !aiSelectedLineId}>
-					{aiLoading === 'li_coherent' ? '…' : 'Cohérence avec le personnage'}
+					Cohérence avec le personnage
 				</button>
 				<button class="ai-btn"
 					onclick={() => callAi('li_context', { lineContent: data.lines.find((l) => l.id === aiSelectedLineId)?.content ?? '' })}
 					disabled={!!aiLoading || !aiSelectedLineId}>
-					{aiLoading === 'li_context' ? '…' : 'Imagine le contexte'}
+					Imagine le contexte
 				</button>
 			</div>
+			{#if aiLoading}<div class="ai-spinner" aria-label="Chargement…"></div>{/if}
 			{#if aiError}<p class="ai-error">{aiError}</p>{/if}
 			{#if aiResult}
 				<div class="ai-result">

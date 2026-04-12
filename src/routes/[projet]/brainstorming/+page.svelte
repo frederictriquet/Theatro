@@ -18,13 +18,14 @@
 	let localActiveOrder = $state<string[] | null>(null);
 
 	let activeIdeas = $derived.by(() => {
-		// Idées actives dans l'ordre serveur, potentiellement réordonné localement
 		const serverActive = data.ideas.filter((i) => !i.archived);
-		const ordered = localActiveOrder
-			? localActiveOrder
-				.map((id) => serverActive.find((i) => i.id === id))
-				.filter((i): i is (typeof serverActive)[0] => !!i)
-			: serverActive;
+		let ordered: typeof serverActive;
+		if (localActiveOrder) {
+			const byId = new Map(serverActive.map((i) => [i.id, i]));
+			ordered = localActiveOrder.map((id) => byId.get(id)).filter((i): i is (typeof serverActive)[0] => !!i);
+		} else {
+			ordered = serverActive;
+		}
 		if (!filterTag) return ordered;
 		const tagged = new Set(data.tags.filter((t) => t.tag === filterTag).map((t) => t.ideaId));
 		return ordered.filter((i) => tagged.has(i.id));
@@ -95,17 +96,8 @@
 		}, 1500));
 	}
 
-	// Pas d'invalidate() → pas de re-render → focus conservé
-	function silentEnhance() {
-		return async () => {};
-	}
-
-	// Recharge uniquement les données de brainstorming après une action CRUD
-	function refreshEnhance() {
-		return async () => {
-			await invalidate('app:brainstorming');
-		};
-	}
+	const silentEnhance = () => async () => {};
+	const refreshEnhance = () => () => invalidate('app:brainstorming');
 
 	// ── Ajout de tag inline ────────────────────────────────────────
 	let addingTagForId = $state<string | null>(null);
@@ -143,35 +135,22 @@
 
 	// ── Sélection → nouvelle note ──────────────────────────────
 	let aiResultWrapEl = $state<HTMLElement | undefined>();
-	let selectionText = $state('');
-	let bubbleVisible = $state(false);
-	let bubbleX = $state(0);
-	let bubbleY = $state(0);
+	let bubble = $state<{ text: string; x: number; y: number } | null>(null);
 
 	function onAiResultMouseup() {
 		const sel = window.getSelection();
-		if (!sel || sel.isCollapsed) {
-			bubbleVisible = false;
-			return;
-		}
+		if (!sel || sel.isCollapsed) { bubble = null; return; }
 		const text = sel.toString().trim();
-		if (!text || !aiResultWrapEl?.contains(sel.anchorNode)) {
-			bubbleVisible = false;
-			return;
-		}
-		selectionText = text;
+		if (!text || !aiResultWrapEl?.contains(sel.anchorNode)) { bubble = null; return; }
 		const rect = sel.getRangeAt(0).getBoundingClientRect();
-		bubbleX = rect.left + rect.width / 2;
-		bubbleY = rect.top - 44;
-		bubbleVisible = true;
+		bubble = { text, x: rect.left + rect.width / 2, y: rect.top - 44 };
 	}
 
-	// Fermer la bulle si clic hors de la zone résultat
 	$effect(() => {
 		function onDocMousedown(e: MouseEvent) {
 			const t = e.target as Element;
 			if (t.closest('.ai-selection-bubble') || t.closest('.ai-result-wrap')) return;
-			bubbleVisible = false;
+			bubble = null;
 		}
 		document.addEventListener('mousedown', onDocMousedown);
 		return () => document.removeEventListener('mousedown', onDocMousedown);
@@ -425,20 +404,21 @@
 				<button class="ai-btn"
 					onclick={() => callAi('bs_develop', { ideaContent: activeIdeas.find((i) => i.id === aiSelectedIdeaId)?.content ?? '' })}
 					disabled={!!aiLoading || !aiSelectedIdeaId}>
-					{aiLoading === 'bs_develop' ? '…' : 'Développe cette idée'}
+					Développe cette idée
 				</button>
 				<button class="ai-btn"
 					onclick={() => callAi('bs_connections', { ideaContent: activeIdeas.find((i) => i.id === aiSelectedIdeaId)?.content ?? '' })}
 					disabled={!!aiLoading || !aiSelectedIdeaId}>
-					{aiLoading === 'bs_connections' ? '…' : 'Connexions'}
+					Connexions
 				</button>
 				<button class="ai-btn" onclick={() => callAi('bs_generate')} disabled={!!aiLoading}>
-					{aiLoading === 'bs_generate' ? '…' : 'Génère des idées'}
+					Génère des idées
 				</button>
 				<button class="ai-btn" onclick={() => callAi('bs_group')} disabled={!!aiLoading}>
-					{aiLoading === 'bs_group' ? '…' : 'Regroupe et synthétise'}
+					Regroupe et synthétise
 				</button>
 			</div>
+			{#if aiLoading}<div class="ai-spinner" aria-label="Chargement…"></div>{/if}
 			{#if aiError}<p class="ai-error">{aiError}</p>{/if}
 			{#if aiResult}
 				<div class="ai-result-wrap" bind:this={aiResultWrapEl} onmouseup={onAiResultMouseup} role="presentation">
@@ -449,7 +429,7 @@
 							{#each aiResult.items as item}
 								<li class="ai-result-list-item">
 									<span class="ai-result-list-content">{item.content}</span>
-									<form method="POST" action="?/createFromText" use:enhance={refreshEnhance}>
+									<form method="POST" action="?/create" use:enhance={refreshEnhance}>
 										<input type="hidden" name="content" value={item.content} />
 										<button type="submit" class="ai-item-note-btn" title="Créer une note">→ Note</button>
 									</form>
@@ -464,20 +444,19 @@
 </section>
 
 <!-- Bulle flottante : sélection de texte IA → nouvelle note -->
-{#if bubbleVisible && selectionText}
+{#if bubble}
 	<form
 		method="POST"
-		action="?/createFromText"
+		action="?/create"
 		class="ai-selection-bubble"
-		style="left:{bubbleX}px; top:{bubbleY}px"
+		style="left:{bubble.x}px; top:{bubble.y}px"
 		use:enhance={() => {
-			bubbleVisible = false;
-			selectionText = '';
+			bubble = null;
 			window.getSelection()?.removeAllRanges();
-			return async () => { await invalidate('app:brainstorming'); };
+			return () => invalidate('app:brainstorming');
 		}}
 	>
-		<input type="hidden" name="content" value={selectionText} />
+		<input type="hidden" name="content" value={bubble.text} />
 		<button type="submit" class="ai-selection-bubble-btn">+ Note</button>
 	</form>
 {/if}
@@ -707,15 +686,6 @@
 		user-select: text;
 	}
 
-	/* Bouton par item de liste IA */
-	.ai-result-list-item {
-		display: flex;
-		align-items: flex-start;
-		gap: 8px;
-	}
-	.ai-result-list-content {
-		flex: 1;
-	}
 	.ai-item-note-btn {
 		background: none;
 		border: 1px solid var(--border);
