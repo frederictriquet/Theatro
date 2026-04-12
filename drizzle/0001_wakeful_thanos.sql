@@ -1,0 +1,1 @@
+ALTER TABLE `characters` ADD `actor_name` text;
