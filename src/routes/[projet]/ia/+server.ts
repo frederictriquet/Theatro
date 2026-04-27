@@ -8,7 +8,7 @@ import {
 	preferences, projects, characters, acts, scenes, ideas, lines,
 	scriptBlocks, sceneCharacters, characterRelationships,
 } from '$lib/server/db/schema';
-import { eq, and, asc } from 'drizzle-orm';
+import { eq, and, asc, inArray } from 'drizzle-orm';
 
 // ─── Config par action ────────────────────────────────────────────────────────
 
@@ -294,12 +294,12 @@ Réponds UNIQUEMENT avec un tableau JSON valide, sans texte avant ni après :
 			const [act] = await db.select({ number: acts.number }).from(acts).where(eq(acts.id, scene.actId));
 			const charIds = await db.select({ characterId: sceneCharacters.characterId })
 				.from(sceneCharacters).where(eq(sceneCharacters.sceneId, ctx.sceneId));
-			const charNames = await Promise.all(
-				charIds.map(async ({ characterId }) => {
-					const [c] = await db.select({ name: characters.name }).from(characters).where(eq(characters.id, characterId));
-					return c?.name;
-				})
-			);
+			const ids = charIds.map((c) => c.characterId);
+			const charRows = ids.length > 0
+				? await db.select({ id: characters.id, name: characters.name }).from(characters).where(inArray(characters.id, ids))
+				: [];
+			const nameMap = new Map(charRows.map((c) => [c.id, c.name]));
+			const charNames = ids.map((id) => nameMap.get(id));
 			return `Développe cette scène pour enrichir son contenu dramatique.
 
 PIÈCE : ${proj.title}
@@ -356,10 +356,12 @@ Trace un arc narratif possible, scène par scène, montrant l'évolution intéri
 					desc: characterRelationships.description, targetId: characterRelationships.targetCharacterId })
 				.from(characterRelationships)
 				.where(eq(characterRelationships.characterId, ctx.characterId));
-			const relLines = await Promise.all(rels.map(async (r) => {
-				const [target] = await db.select({ name: characters.name }).from(characters).where(eq(characters.id, r.targetId));
-				return `- ${target?.name ?? '?'} (${r.type})${r.desc ? ' : ' + r.desc : ''}`;
-			}));
+			const targetIds = rels.map((r) => r.targetId);
+			const targetRows = targetIds.length > 0
+				? await db.select({ id: characters.id, name: characters.name }).from(characters).where(inArray(characters.id, targetIds))
+				: [];
+			const targetMap = new Map(targetRows.map((t) => [t.id, t.name]));
+			const relLines = rels.map((r) => `- ${targetMap.get(r.targetId) ?? '?'} (${r.type})${r.desc ? ' : ' + r.desc : ''}`);
 			return `Analyse les tensions entre ce personnage et les autres.
 
 NOM : ${char.name}
@@ -382,28 +384,23 @@ Quelles dynamiques conflictuelles ou complémentaires existent ? Quelles tension
 				.orderBy(asc(scriptBlocks.position));
 			const charIds = await db.select({ characterId: sceneCharacters.characterId })
 				.from(sceneCharacters).where(eq(sceneCharacters.sceneId, ctx.sceneId));
-			const sceneCharsData = await Promise.all(charIds.map(async ({ characterId }) => {
-				const [c] = await db.select().from(characters).where(eq(characters.id, characterId));
-				return c;
-			}));
-			const sceneCharNames = sceneCharsData.filter(Boolean).map((c) => c!.name);
-
-			// Lookup nom personnage pour les blocs
-			const charMap = new Map<string, string>();
-			for (const c of sceneCharsData.filter(Boolean)) {
-				charMap.set(c!.id, c!.name);
-			}
-			// Aussi charger les personnages référencés dans les blocs mais pas dans sceneChars
-			for (const b of blocks) {
-				if (b.characterId && !charMap.has(b.characterId)) {
-					const [c] = await db.select({ name: characters.name }).from(characters).where(eq(characters.id, b.characterId));
-					if (c) charMap.set(b.characterId, c.name);
-				}
-			}
+			// Tous les characterIds uniques : scène + blocs
+			const allCharIds = [
+				...charIds.map((c) => c.characterId),
+				...blocks.filter((b) => b.characterId).map((b) => b.characterId!),
+			];
+			const uniqueCharIds = [...new Set(allCharIds)];
+			const charRows = uniqueCharIds.length > 0
+				? await db.select({ id: characters.id, name: characters.name, psychology: characters.psychology })
+					.from(characters).where(inArray(characters.id, uniqueCharIds))
+				: [];
+			const charMap = new Map(charRows.map((c) => [c.id, c]));
+			const sceneCharsData = charIds.map(({ characterId }) => charMap.get(characterId)).filter(Boolean);
+			const sceneCharNames = sceneCharsData.map((c) => c!.name);
 
 			const blocksText = blocks.map((b) => {
 				if (b.type === 'line') {
-					const name = b.characterId ? (charMap.get(b.characterId) ?? 'PERSONNAGE') : 'PERSONNAGE';
+					const name = b.characterId ? (charMap.get(b.characterId)?.name ?? 'PERSONNAGE') : 'PERSONNAGE';
 					return `${name.toUpperCase()} : ${b.content}`;
 				}
 				return `(${b.content})`;
@@ -426,7 +423,7 @@ Propose la suite naturelle (3-5 échanges).
 Réponds UNIQUEMENT avec un tableau JSON valide, sans texte avant ni après :
 [{"type": "line", "character": "NOM", "content": "Réplique"}, {"type": "stage_direction", "content": "(didascalie)"}]`;
 			} else if (action === 'rd_coherent') {
-				const charsContext = sceneCharsData.filter(Boolean).map((c) =>
+				const charsContext = sceneCharsData.map((c) =>
 					`${c!.name}${c!.psychology ? ' — ' + c!.psychology : ''}`
 				).join('\n');
 				return `Vérifie la cohérence de ce dialogue avec les personnages.
@@ -531,7 +528,7 @@ export const POST: RequestHandler = async ({ request, params }) => {
 		const result = parseAiResponse(raw, ACTION_FORMAT[action]);
 
 		// Persistance asynchrone (non bloquant pour la réponse)
-		saveAiExchange(projectId, ACTION_SECTION[action], prompt, raw).catch(console.error);
+		void saveAiExchange(projectId, ACTION_SECTION[action], prompt, raw).catch(console.error);
 
 		return json({ result });
 	} catch (err) {

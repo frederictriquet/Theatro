@@ -83,8 +83,8 @@ export function parseAiResponse(raw: string, expectedFormat: AiFormat): AiResult
 					return { format: 'script_blocks', blocks: parsed as AiScriptBlock[] };
 				}
 			}
-		} catch {
-			// Fallback silencieux — pas d'erreur bloquante
+		} catch (err) {
+			console.warn('[ai] parseAiResponse: JSON invalide :', err);
 		}
 	}
 

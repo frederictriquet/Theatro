@@ -178,7 +178,7 @@
 		border: none;
 		border-bottom: 1px solid var(--border);
 		color: var(--text);
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 2rem;
 		outline: none;
 		padding: 0 0 6px;
@@ -222,7 +222,7 @@
 	}
 
 	.section-title {
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 1.1rem;
 		margin-bottom: 20px;
 	}
@@ -267,7 +267,7 @@
 	}
 
 	.dist-char {
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 1rem;
 		flex: 1;
 	}

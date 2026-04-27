@@ -4,6 +4,8 @@
 	import { invalidate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
+	import { createAiCaller } from '$lib/ai-client.svelte';
+	import { statusSlug, formatDate, silentEnhance } from '$lib/utils';
 
 	let { data } = $props();
 
@@ -62,10 +64,6 @@
 		return null;
 	}
 
-	function statusSlug(s: string) {
-		return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '-');
-	}
-
 	// ── Auto-save ──────────────────────────────────────────────────
 	const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -85,11 +83,6 @@
 		(e.currentTarget as HTMLSelectElement).form?.requestSubmit();
 	}
 
-	// Pas d'update() ni d'invalidate() → pas de re-render → focus conservé
-	function silentEnhance() {
-		return async () => {};
-	}
-
 	function refreshEnhance() {
 		return async ({ update }: { update: () => Promise<void> }) => {
 			await update();
@@ -97,44 +90,10 @@
 		};
 	}
 
-	function formatDate(date: Date | null) {
-		if (!date) return '';
-		return new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' }).format(
-			new Date(date)
-		);
-	}
-
 	// ── Assistance IA ─────────────────────────────────────────────
-	type AiResult =
-		| { format: 'text'; content: string }
-		| { format: 'list'; items: { content: string }[] }
-		| { format: 'script_blocks'; blocks: { type: string; character?: string; content: string }[] };
-
+	const ai = createAiCaller(data.project.id);
 	let aiPanel = $state(false);
-	let aiLoading = $state<string | null>(null);
-	let aiResult = $state<AiResult | null>(null);
-	let aiError = $state<string | null>(null);
 	let aiSelectedLineId = $state<string>('');
-
-	async function callAi(action: string, context: Record<string, string> = {}) {
-		aiLoading = action;
-		aiResult = null;
-		aiError = null;
-		try {
-			const res = await fetch(`/${data.project.id}/ia`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ action, context }),
-			});
-			if (!res.ok) { aiError = await res.text(); return; }
-			const json = await res.json();
-			aiResult = json.result;
-		} catch (e) {
-			aiError = e instanceof Error ? e.message : 'Erreur réseau';
-		} finally {
-			aiLoading = null;
-		}
-	}
 </script>
 
 <svelte:head>
@@ -352,35 +311,35 @@
 			</div>
 			<div class="ai-actions">
 				<button class="ai-btn"
-					onclick={() => callAi('li_next', { lineId: aiSelectedLineId })}
-					disabled={!!aiLoading || !aiSelectedLineId}>
+					onclick={() => ai.callAi('li_next', { lineId: aiSelectedLineId })}
+					disabled={!!ai.aiLoading || !aiSelectedLineId}>
 					Propose une suite
 				</button>
 				<button class="ai-btn"
-					onclick={() => callAi('li_rewrite', { lineId: aiSelectedLineId })}
-					disabled={!!aiLoading || !aiSelectedLineId}>
+					onclick={() => ai.callAi('li_rewrite', { lineId: aiSelectedLineId })}
+					disabled={!!ai.aiLoading || !aiSelectedLineId}>
 					Réécris dans un autre registre
 				</button>
 				<button class="ai-btn"
-					onclick={() => callAi('li_coherent', { lineId: aiSelectedLineId })}
-					disabled={!!aiLoading || !aiSelectedLineId}>
+					onclick={() => ai.callAi('li_coherent', { lineId: aiSelectedLineId })}
+					disabled={!!ai.aiLoading || !aiSelectedLineId}>
 					Cohérence avec le personnage
 				</button>
 				<button class="ai-btn"
-					onclick={() => callAi('li_context', { lineContent: data.lines.find((l) => l.id === aiSelectedLineId)?.content ?? '' })}
-					disabled={!!aiLoading || !aiSelectedLineId}>
+					onclick={() => ai.callAi('li_context', { lineContent: data.lines.find((l) => l.id === aiSelectedLineId)?.content ?? '' })}
+					disabled={!!ai.aiLoading || !aiSelectedLineId}>
 					Imagine le contexte
 				</button>
 			</div>
-			{#if aiLoading}<div class="ai-spinner" aria-label="Chargement…"></div>{/if}
-			{#if aiError}<p class="ai-error">{aiError}</p>{/if}
-			{#if aiResult}
+			{#if ai.aiLoading}<div class="ai-spinner" role="status" aria-label="Chargement…"></div>{/if}
+			{#if ai.aiError}<p class="ai-error">{ai.aiError}</p>{/if}
+			{#if ai.aiResult}
 				<div class="ai-result">
-					{#if aiResult.format === 'text'}
-						<p class="ai-result-text">{aiResult.content}</p>
-					{:else if aiResult.format === 'list'}
+					{#if ai.aiResult.format === 'text'}
+						<p class="ai-result-text">{ai.aiResult.content}</p>
+					{:else if ai.aiResult.format === 'list'}
 						<ul class="ai-result-list">
-							{#each aiResult.items as item}
+							{#each ai.aiResult.items as item}
 								<li class="ai-result-list-item">
 									<span class="ai-result-list-content">{item.content}</span>
 								</li>
@@ -489,7 +448,7 @@
 	}
 
 	.char-group-title {
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 1.2rem;
 		color: var(--text);
 	}
@@ -533,7 +492,7 @@
 		background: transparent;
 		border: none;
 		color: var(--text);
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 1rem;
 		line-height: 1.7;
 		outline: none;

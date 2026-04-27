@@ -3,39 +3,17 @@
 	import { enhance } from '$app/forms';
 	import { invalidate } from '$app/navigation';
 	import { untrack } from 'svelte';
+	import { createSceneNav } from '$lib/scene-nav.svelte';
 
 	let { data } = $props();
 
 	// ── Navigation de scènes (même logique que Rédaction) ─────────
-	let orderedScenes = $derived.by(() => {
-		const actPos = Object.fromEntries(data.acts.map((a) => [a.id, a.position]));
-		return [...data.scenes].sort((a, b) => {
-			const d = (actPos[a.actId] ?? 0) - (actPos[b.actId] ?? 0);
-			return d !== 0 ? d : a.position - b.position;
-		});
-	});
-
-	const _initialSceneId = (() => {
-		const actPos = Object.fromEntries(data.acts.map((a) => [a.id, a.position]));
-		return [...data.scenes].sort((a, b) => {
-			const d = (actPos[a.actId] ?? 0) - (actPos[b.actId] ?? 0);
-			return d !== 0 ? d : a.position - b.position;
-		})[0]?.id ?? null;
-	})();
-
-	let currentSceneId = $state<string | null>(_initialSceneId);
-	let currentScene = $derived(data.scenes.find((s) => s.id === currentSceneId) ?? null);
-	let currentAct = $derived(
-		currentScene ? data.acts.find((a) => a.id === currentScene!.actId) ?? null : null
-	);
-	let currentIdx = $derived(orderedScenes.findIndex((s) => s.id === currentSceneId));
-	let prevScene = $derived(currentIdx > 0 ? orderedScenes[currentIdx - 1] : null);
-	let nextScene = $derived(currentIdx < orderedScenes.length - 1 ? orderedScenes[currentIdx + 1] : null);
+	const nav = createSceneNav(() => data.acts, () => data.scenes);
 
 	// ── Blocs de la scène courante ────────────────────────────────
 	let currentBlocks = $derived.by(() =>
 		data.blocks
-			.filter((b) => b.sceneId === currentSceneId)
+			.filter((b) => b.sceneId === nav.currentSceneId)
 			.sort((a, b) => a.position - b.position)
 	);
 
@@ -115,23 +93,23 @@
 <div class="cond-nav">
 	<button
 		class="nav-arrow"
-		disabled={!prevScene}
-		onclick={() => (currentSceneId = prevScene?.id ?? currentSceneId)}
+		disabled={!nav.prevScene}
+		onclick={() => (nav.currentSceneId = nav.prevScene?.id ?? nav.currentSceneId)}
 	>←</button>
 
 	<select
 		class="scene-picker"
-		onchange={(e) => (currentSceneId = (e.currentTarget as HTMLSelectElement).value)}
+		onchange={(e) => (nav.currentSceneId = (e.currentTarget as HTMLSelectElement).value)}
 	>
-		{#if orderedScenes.length === 0}
+		{#if nav.orderedScenes.length === 0}
 			<option value="">— Aucune scène —</option>
 		{/if}
 		{#each data.acts as act}
-			{@const actScenes = orderedScenes.filter((s) => s.actId === act.id)}
+			{@const actScenes = nav.orderedScenes.filter((s) => s.actId === act.id)}
 			{#if actScenes.length > 0}
 				<optgroup label="Acte {act.number}{act.title ? ' — ' + act.title : ''}">
 					{#each actScenes as scene}
-						<option value={scene.id} selected={currentSceneId === scene.id}>
+						<option value={scene.id} selected={nav.currentSceneId === scene.id}>
 							Scène {scene.number}{scene.title ? ' — ' + scene.title : ''}
 						</option>
 					{/each}
@@ -142,14 +120,14 @@
 
 	<button
 		class="nav-arrow"
-		disabled={!nextScene}
-		onclick={() => (currentSceneId = nextScene?.id ?? currentSceneId)}
+		disabled={!nav.nextScene}
+		onclick={() => (nav.currentSceneId = nav.nextScene?.id ?? nav.currentSceneId)}
 	>→</button>
 
-	{#if currentScene && currentAct}
+	{#if nav.currentScene && nav.currentAct}
 		<span class="scene-indicator">
-			{actLabel(currentAct.id)} · Scène {currentScene.number}
-			{#if currentScene.title}<span class="scene-indicator-title">— {currentScene.title}</span>{/if}
+			{actLabel(nav.currentAct.id)} · Scène {nav.currentScene.number}
+			{#if nav.currentScene.title}<span class="scene-indicator-title">— {nav.currentScene.title}</span>{/if}
 		</span>
 	{/if}
 
@@ -168,7 +146,7 @@
 	</div>
 </div>
 
-{#if orderedScenes.length === 0}
+{#if nav.orderedScenes.length === 0}
 	<p class="empty-state">Aucune scène. <a href="/{data.project.id}/structure">Créer la structure →</a></p>
 {:else if currentBlocks.length === 0}
 	<p class="empty-state">Cette scène n'a pas encore de script. <a href="/{data.project.id}/redaction">Rédiger →</a></p>
@@ -449,7 +427,7 @@
 		color: var(--text-muted);
 		white-space: nowrap;
 	}
-	.scene-indicator-title { font-family: var(--font-lit); }
+	.scene-indicator-title { font-family: var(--font-ui); }
 
 	/* ── Bascule de layout ───────────────────────────────────────── */
 	.layout-toggle {
@@ -496,7 +474,7 @@
 	}
 
 	.block-line {
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 0.95rem;
 		line-height: 1.6;
 		color: var(--text);
@@ -504,7 +482,7 @@
 
 	.block-dir {
 		color: var(--text-muted);
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 0.9rem;
 		line-height: 1.5;
 	}

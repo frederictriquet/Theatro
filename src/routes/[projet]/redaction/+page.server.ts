@@ -80,17 +80,21 @@ export const actions: Actions = {
 		return { block };
 	},
 
-	updateBlock: async ({ request }) => {
+	updateBlock: async ({ request, params }) => {
 		const data = await request.formData();
+		const id = data.get('id') as string | null;
+		if (!id) return;
 		await db.update(scriptBlocks).set({
 			content: (data.get('content') as string) ?? '',
 			characterId: (data.get('characterId') as string) || null,
-		}).where(eq(scriptBlocks.id, data.get('id') as string));
+		}).where(and(eq(scriptBlocks.id, id), eq(scriptBlocks.projectId, params.projet)));
 	},
 
-	deleteBlock: async ({ request }) => {
+	deleteBlock: async ({ request, params }) => {
 		const data = await request.formData();
-		await db.delete(scriptBlocks).where(eq(scriptBlocks.id, data.get('id') as string));
+		const id = data.get('id') as string | null;
+		if (!id) return;
+		await db.delete(scriptBlocks).where(and(eq(scriptBlocks.id, id), eq(scriptBlocks.projectId, params.projet)));
 	},
 
 	reorderBlocks: async ({ request }) => {

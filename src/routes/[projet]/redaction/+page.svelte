@@ -2,45 +2,21 @@
 	// Rédaction — [SPEC-6]
 	import { enhance } from '$app/forms';
 	import { untrack } from 'svelte';
+	import { createAiCaller } from '$lib/ai-client.svelte';
+	import { createSceneNav } from '$lib/scene-nav.svelte';
+	import { silentEnhance } from '$lib/utils';
 
 	let { data } = $props();
 
 	// ── Navigation de scènes ───────────────────────────────────────
-	// Scènes triées par position d'acte puis position de scène
-	let orderedScenes = $derived.by(() => {
-		const actPos = Object.fromEntries(data.acts.map((a) => [a.id, a.position]));
-		return [...data.scenes].sort((a, b) => {
-			const d = (actPos[a.actId] ?? 0) - (actPos[b.actId] ?? 0);
-			return d !== 0 ? d : a.position - b.position;
-		});
-	});
-
-	// Valeur initiale calculée hors contexte réactif (évite state_referenced_locally)
-	const _initialSceneId = (() => {
-		const actPos = Object.fromEntries(data.acts.map((a) => [a.id, a.position]));
-		return [...data.scenes].sort((a, b) => {
-			const d = (actPos[a.actId] ?? 0) - (actPos[b.actId] ?? 0);
-			return d !== 0 ? d : a.position - b.position;
-		})[0]?.id ?? null;
-	})();
-
-	let currentSceneId = $state<string | null>(_initialSceneId);
-	let currentScene = $derived(data.scenes.find((s) => s.id === currentSceneId) ?? null);
-	let currentAct = $derived(
-		currentScene ? data.acts.find((a) => a.id === currentScene!.actId) ?? null : null
-	);
-	let currentIdx = $derived(orderedScenes.findIndex((s) => s.id === currentSceneId));
-	let prevScene = $derived(currentIdx > 0 ? orderedScenes[currentIdx - 1] : null);
-	let nextScene = $derived(
-		currentIdx < orderedScenes.length - 1 ? orderedScenes[currentIdx + 1] : null
-	);
+	const nav = createSceneNav(() => data.acts, () => data.scenes);
 
 	// ── Blocs de script ────────────────────────────────────────────
 	// IDs ordonnés localement (pour drag & drop sans re-render)
 	let localBlockOrder = $state<string[]>([]);
 
 	$effect(() => {
-		const sceneId = currentSceneId;
+		const sceneId = nav.currentSceneId;
 		localBlockOrder = data.blocks
 			.filter((b) => b.sceneId === sceneId)
 			.sort((a, b) => a.position - b.position)
@@ -56,7 +32,7 @@
 	// ── Personnages de la scène courante ───────────────────────────
 	let sceneCharIds = $derived.by(() =>
 		new Set(
-			data.sceneChars.filter((sc) => sc.sceneId === currentSceneId).map((sc) => sc.characterId)
+			data.sceneChars.filter((sc) => sc.sceneId === nav.currentSceneId).map((sc) => sc.characterId)
 		)
 	);
 
@@ -67,16 +43,8 @@
 	// ── Répliques disponibles (non intégrées) pour cette scène ─────
 	let importableLines = $derived.by(() =>
 		data.lines.filter(
-			(l) => l.sceneId === currentSceneId && l.status !== 'Intégrée'
+			(l) => l.sceneId === nav.currentSceneId && l.status !== 'Intégrée'
 		)
-	);
-
-	// ── Scène précédente et suivante (infos pour onglet Structure) ─
-	let prevSceneData = $derived(
-		prevScene ? data.scenes.find((s) => s.id === prevScene!.id) ?? null : null
-	);
-	let nextSceneData = $derived(
-		nextScene ? data.scenes.find((s) => s.id === nextScene!.id) ?? null : null
 	);
 
 	// ── Onglets du panneau info ────────────────────────────────────
@@ -173,8 +141,8 @@
 	let prefValueInput: HTMLInputElement;
 
 	async function addBlock(type: 'line' | 'stage_direction') {
-		if (!currentSceneId) return;
-		addSceneInput.value = currentSceneId;
+		if (!nav.currentSceneId) return;
+		addSceneInput.value = nav.currentSceneId;
 		addTypeInput.value = type;
 		addBlockFormEl.requestSubmit();
 	}
@@ -187,9 +155,9 @@
 	}
 
 	async function importLine(lineId: string) {
-		if (!currentSceneId) return;
+		if (!nav.currentSceneId) return;
 		importLineIdInput.value = lineId;
-		importSceneIdInput.value = currentSceneId;
+		importSceneIdInput.value = nav.currentSceneId;
 		importFormEl.requestSubmit();
 	}
 
@@ -212,9 +180,6 @@
 		(e.currentTarget as HTMLElement).closest('form')?.requestSubmit();
 	}
 
-	// Enhance silencieux (auto-save contenu)
-	function silentEnhance() { return async () => {}; }
-
 	// Enhance avec refresh (ajout/suppression/import)
 	function refreshEnhance() {
 		return async ({ update }: { update: () => Promise<void> }) => {
@@ -233,41 +198,19 @@
 	}
 
 	// ── Assistance IA ─────────────────────────────────────────────
-	type AiResult =
-		| { format: 'text'; content: string }
-		| { format: 'list'; items: { content: string }[] }
-		| { format: 'script_blocks'; blocks: { type: string; character?: string; content: string }[] };
-	let aiLoading = $state<string | null>(null);
-	let aiResult = $state<AiResult | null>(null);
-	let aiError = $state<string | null>(null);
+	const ai = createAiCaller(data.project.id);
 	let aiSelectedBlockId = $state<string>('');
 
-	async function callAi(action: string, extra: Record<string, string> = {}) {
-		if (!currentSceneId) return;
-		aiLoading = action;
-		aiResult = null;
-		aiError = null;
-		try {
-			const res = await fetch(`/${data.project.id}/ia`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ action, context: { sceneId: currentSceneId, ...extra } }),
-			});
-			if (!res.ok) { aiError = await res.text(); return; }
-			const json = await res.json();
-			aiResult = json.result;
-		} catch (e) {
-			aiError = e instanceof Error ? e.message : 'Erreur réseau';
-		} finally {
-			aiLoading = null;
-		}
+	function callAi(action: string, extra: Record<string, string> = {}) {
+		if (!nav.currentSceneId) return;
+		ai.callAi(action, { sceneId: nav.currentSceneId, ...extra });
 	}
 
 	// Insère les blocs IA dans le script via le formulaire addBlock
 	async function insertAiBlocks(blocks: { type: string; character?: string; content: string }[]) {
-		if (!currentSceneId) return;
+		if (!nav.currentSceneId) return;
 		for (const block of blocks) {
-			addSceneInput.value = currentSceneId;
+			addSceneInput.value = nav.currentSceneId;
 			addTypeInput.value = block.type;
 			// On ne peut pas pré-remplir le contenu via ce formulaire — les blocs seront vides
 			// L'utilisateur les édite après insertion
@@ -280,8 +223,8 @@
 
 <svelte:head>
 	<title>
-		{currentScene
-			? `Sc. ${currentScene.number}${currentScene.title ? ' — ' + currentScene.title : ''} — ${data.project.title}`
+		{nav.currentScene
+			? `Sc. ${nav.currentScene.number}${nav.currentScene.title ? ' — ' + nav.currentScene.title : ''} — ${data.project.title}`
 			: `Rédaction — ${data.project.title}`}
 	</title>
 </svelte:head>
@@ -316,24 +259,24 @@
 <div class="scene-nav">
 	<button
 		class="nav-arrow"
-		disabled={!prevScene}
-		onclick={() => (currentSceneId = prevScene?.id ?? currentSceneId)}
-		title={prevScene ? `Sc. ${prevScene.number}` : ''}
+		disabled={!nav.prevScene}
+		onclick={() => (nav.currentSceneId = nav.prevScene?.id ?? nav.currentSceneId)}
+		title={nav.prevScene ? `Sc. ${nav.prevScene.number}` : ''}
 	>←</button>
 
 	<select
 		class="scene-picker"
-		onchange={(e) => (currentSceneId = (e.currentTarget as HTMLSelectElement).value)}
+		onchange={(e) => (nav.currentSceneId = (e.currentTarget as HTMLSelectElement).value)}
 	>
-		{#if orderedScenes.length === 0}
+		{#if nav.orderedScenes.length === 0}
 			<option value="">— Aucune scène —</option>
 		{/if}
 		{#each data.acts as act}
-			{@const actScenes = orderedScenes.filter((s) => s.actId === act.id)}
+			{@const actScenes = nav.orderedScenes.filter((s) => s.actId === act.id)}
 			{#if actScenes.length > 0}
 				<optgroup label="Acte {act.number}{act.title ? ' — ' + act.title : ''}">
 					{#each actScenes as scene}
-						<option value={scene.id} selected={currentSceneId === scene.id}>
+						<option value={scene.id} selected={nav.currentSceneId === scene.id}>
 							Scène {scene.number}{scene.title ? ' — ' + scene.title : ''}
 						</option>
 					{/each}
@@ -344,20 +287,20 @@
 
 	<button
 		class="nav-arrow"
-		disabled={!nextScene}
-		onclick={() => (currentSceneId = nextScene?.id ?? currentSceneId)}
-		title={nextScene ? `Sc. ${nextScene.number}` : ''}
+		disabled={!nav.nextScene}
+		onclick={() => (nav.currentSceneId = nav.nextScene?.id ?? nav.currentSceneId)}
+		title={nav.nextScene ? `Sc. ${nav.nextScene.number}` : ''}
 	>→</button>
 
-	{#if currentScene && currentAct}
+	{#if nav.currentScene && nav.currentAct}
 		<span class="scene-indicator">
-			{actLabel(currentAct.id)} · Scène {currentScene.number}
-			{#if currentScene.title}<span class="scene-indicator-title">— {currentScene.title}</span>{/if}
+			{actLabel(nav.currentAct.id)} · Scène {nav.currentScene.number}
+			{#if nav.currentScene.title}<span class="scene-indicator-title">— {nav.currentScene.title}</span>{/if}
 		</span>
 	{/if}
 </div>
 
-{#if orderedScenes.length === 0}
+{#if nav.orderedScenes.length === 0}
 	<div class="no-scenes">
 		<p>Aucune scène définie. <a href="/{data.project.id}/structure">Créer la structure →</a></p>
 	</div>
@@ -376,7 +319,7 @@
 				onclick={() => (focusPanel = focusPanel === 'editor' ? null : 'editor')}
 				title={focusPanel === 'editor' ? 'Quitter le mode focus' : 'Mode focus éditeur'}
 			>{focusPanel === 'editor' ? '⊙' : '⛶'}</button>
-			{#if !currentScene}
+			{#if !nav.currentScene}
 				<p class="panel-empty">Sélectionnez une scène.</p>
 			{:else}
 				<div class="script-editor">
@@ -496,7 +439,7 @@
 					{#if sceneCharacters.length === 0}
 						<p class="tab-empty">
 							Aucun personnage assigné à cette scène.
-							{#if currentScene}
+							{#if nav.currentScene}
 								<a href="/{data.project.id}/structure">Assigner →</a>
 							{/if}
 						</p>
@@ -564,51 +507,51 @@
 
 				<!-- ── Onglet Structure ─────────────────────────── -->
 				{:else if activeTab === 'structure'}
-					{#if !currentScene}
+					{#if !nav.currentScene}
 						<p class="tab-empty">Aucune scène sélectionnée.</p>
 					{:else}
 						<div class="structure-info">
-							{#if currentScene.dramaticStakes}
+							{#if nav.currentScene.dramaticStakes}
 								<div class="struct-field">
 									<span class="field-label">Enjeu dramatique</span>
-									<p>{currentScene.dramaticStakes}</p>
+									<p>{nav.currentScene.dramaticStakes}</p>
 								</div>
 							{/if}
-							{#if currentScene.summary}
+							{#if nav.currentScene.summary}
 								<div class="struct-field">
 									<span class="field-label">Résumé</span>
-									<p>{currentScene.summary}</p>
+									<p>{nav.currentScene.summary}</p>
 								</div>
 							{/if}
-							{#if currentAct?.tone}
+							{#if nav.currentAct?.tone}
 								<div class="struct-field">
 									<span class="field-label">Ton de l'acte</span>
-									<p>{currentAct.tone}</p>
+									<p>{nav.currentAct.tone}</p>
 								</div>
 							{/if}
-							{#if prevSceneData}
+							{#if nav.prevScene}
 								<div class="struct-field struct-field--adjacent">
 									<span class="field-label">Scène précédente</span>
 									<p class="adjacent-title">
-										Sc. {prevSceneData.number}{prevSceneData.title ? ' — ' + prevSceneData.title : ''}
+										Sc. {nav.prevScene.number}{nav.prevScene.title ? ' — ' + nav.prevScene.title : ''}
 									</p>
-									{#if prevSceneData.summary}
-										<p class="adjacent-summary">{prevSceneData.summary}</p>
+									{#if nav.prevScene.summary}
+										<p class="adjacent-summary">{nav.prevScene.summary}</p>
 									{/if}
 								</div>
 							{/if}
-							{#if nextSceneData}
+							{#if nav.nextScene}
 								<div class="struct-field struct-field--adjacent">
 									<span class="field-label">Scène suivante</span>
 									<p class="adjacent-title">
-										Sc. {nextSceneData.number}{nextSceneData.title ? ' — ' + nextSceneData.title : ''}
+										Sc. {nav.nextScene.number}{nav.nextScene.title ? ' — ' + nav.nextScene.title : ''}
 									</p>
-									{#if nextSceneData.summary}
-										<p class="adjacent-summary">{nextSceneData.summary}</p>
+									{#if nav.nextScene.summary}
+										<p class="adjacent-summary">{nav.nextScene.summary}</p>
 									{/if}
 								</div>
 							{/if}
-							{#if !currentScene.dramaticStakes && !currentScene.summary && !currentAct?.tone}
+							{#if !nav.currentScene.dramaticStakes && !nav.currentScene.summary && !nav.currentAct?.tone}
 								<p class="tab-empty">
 									Aucune information de structure renseignée.
 									<a href="/{data.project.id}/structure">Compléter →</a>
@@ -633,20 +576,20 @@
 				{:else}
 					{#if !data.aiAvailable}
 						<p class="tab-empty">IA indisponible (CLI Claude non détectée).</p>
-					{:else if !currentScene}
+					{:else if !nav.currentScene}
 						<p class="tab-empty">Sélectionnez une scène.</p>
 					{:else}
 						<div class="ai-tab-actions">
-							<button class="ai-btn" onclick={() => callAi('rd_continue')} disabled={!!aiLoading}>
+							<button class="ai-btn" onclick={() => callAi('rd_continue')} disabled={!!ai.aiLoading}>
 								Continue ce dialogue
 							</button>
-							<button class="ai-btn" onclick={() => callAi('rd_coherent')} disabled={!!aiLoading}>
+							<button class="ai-btn" onclick={() => callAi('rd_coherent')} disabled={!!ai.aiLoading}>
 								Est-ce cohérent ?
 							</button>
-							<button class="ai-btn" onclick={() => callAi('rd_rhythm')} disabled={!!aiLoading}>
+							<button class="ai-btn" onclick={() => callAi('rd_rhythm')} disabled={!!ai.aiLoading}>
 								Rythme de la scène
 							</button>
-							<button class="ai-btn" onclick={() => callAi('rd_stage_dir')} disabled={!!aiLoading}>
+							<button class="ai-btn" onclick={() => callAi('rd_stage_dir')} disabled={!!ai.aiLoading}>
 								Suggère une didascalie
 							</button>
 						</div>
@@ -663,27 +606,27 @@
 							</select>
 							<button class="ai-btn"
 								onclick={() => callAi('rd_rewrite', { blockId: aiSelectedBlockId })}
-								disabled={!!aiLoading || !aiSelectedBlockId}>
+								disabled={!!ai.aiLoading || !aiSelectedBlockId}>
 								Réécris
 							</button>
 						</div>
-						{#if aiLoading}<div class="ai-spinner" aria-label="Chargement…"></div>{/if}
-						{#if aiError}<p class="ai-error" style="margin-top:8px">{aiError}</p>{/if}
-						{#if aiResult}
+						{#if ai.aiLoading}<div class="ai-spinner" role="status" aria-label="Chargement…"></div>{/if}
+						{#if ai.aiError}<p class="ai-error" style="margin-top:8px">{ai.aiError}</p>{/if}
+						{#if ai.aiResult}
 							<div class="ai-result" style="margin-top:10px">
-								{#if aiResult.format === 'text'}
-									<p class="ai-result-text">{aiResult.content}</p>
-								{:else if aiResult.format === 'list'}
+								{#if ai.aiResult.format === 'text'}
+									<p class="ai-result-text">{ai.aiResult.content}</p>
+								{:else if ai.aiResult.format === 'list'}
 									<ul class="ai-result-list">
-										{#each aiResult.items as item}
+										{#each ai.aiResult.items as item}
 											<li class="ai-result-list-item">
 												<span class="ai-result-list-content">{item.content}</span>
 											</li>
 										{/each}
 									</ul>
-								{:else if aiResult.format === 'script_blocks'}
+								{:else if ai.aiResult.format === 'script_blocks'}
 									<div class="ai-result-blocks">
-										{#each aiResult.blocks as block}
+										{#each ai.aiResult.blocks as block}
 											<div class="ai-result-block ai-result-block--{block.type === 'line' ? 'line' : 'stage-dir'}">
 												{#if block.type === 'line' && block.character}
 													<span class="ai-result-block-char">{block.character}</span>
@@ -693,7 +636,7 @@
 										{/each}
 									</div>
 									<div class="ai-result-blocks-insert">
-										<button class="ai-btn" onclick={() => insertAiBlocks(aiResult!.format === 'script_blocks' ? (aiResult as {format:'script_blocks';blocks:{type:string;character?:string;content:string}[]}).blocks : [])}>
+										<button class="ai-btn" onclick={() => insertAiBlocks(ai.aiResult!.format === 'script_blocks' ? (ai.aiResult as {format:'script_blocks';blocks:{type:string;character?:string;content:string}[]}).blocks : [])}>
 											Insérer dans le script
 										</button>
 									</div>
@@ -752,7 +695,7 @@
 		color: var(--text-muted);
 		white-space: nowrap;
 	}
-	.scene-indicator-title { font-family: var(--font-lit); }
+	.scene-indicator-title { font-family: var(--font-ui); }
 
 	/* ── Bouton focus panneau ───────────────────────────────────── */
 	.panel-focus-btn {
@@ -885,7 +828,7 @@
 		background: transparent;
 		border: none;
 		color: var(--text);
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 1rem;
 		line-height: 1.7;
 		outline: none;
@@ -893,7 +836,7 @@
 		resize: none;
 		width: 100%;
 	}
-	.block-content--line { font-family: var(--font-lit); }
+	.block-content--line { font-family: var(--font-ui); }
 	.block-content--stage-dir {
 		color: var(--text-muted);
 		font-style: italic;
@@ -1008,7 +951,7 @@
 	}
 
 	.char-card-name {
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 1.05rem;
 		color: var(--accent);
 	}
@@ -1065,7 +1008,7 @@
 	}
 
 	.import-content {
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 0.9rem;
 		line-height: 1.5;
 		color: var(--text);
@@ -1110,7 +1053,7 @@
 	}
 
 	.adjacent-title {
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 0.95rem !important;
 	}
 	.adjacent-summary {

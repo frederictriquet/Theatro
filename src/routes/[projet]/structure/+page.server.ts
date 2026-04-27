@@ -2,7 +2,7 @@
 import type { PageServerLoad, Actions } from './$types';
 import { db } from '$lib/server/db';
 import { acts, scenes, sceneCharacters, characters } from '$lib/server/db/schema';
-import { eq, asc, count } from 'drizzle-orm';
+import { eq, asc, count, and } from 'drizzle-orm';
 
 export const load: PageServerLoad = async ({ params, depends }) => {
 	depends('app:structure');
@@ -56,20 +56,23 @@ export const actions: Actions = {
 		});
 	},
 
-	updateAct: async ({ request }) => {
+	updateAct: async ({ request, params }) => {
 		const data = await request.formData();
-		const id = data.get('id') as string;
+		const id = data.get('id') as string | null;
+		if (!id) return;
 		const str = (key: string) => (data.get(key) as string)?.trim() || null;
 
 		await db
 			.update(acts)
 			.set({ title: str('title'), description: str('description'), tone: str('tone') })
-			.where(eq(acts.id, id));
+			.where(and(eq(acts.id, id), eq(acts.projectId, params.projet)));
 	},
 
-	deleteAct: async ({ request }) => {
+	deleteAct: async ({ request, params }) => {
 		const data = await request.formData();
-		await db.delete(acts).where(eq(acts.id, data.get('id') as string));
+		const id = data.get('id') as string | null;
+		if (!id) return;
+		await db.delete(acts).where(and(eq(acts.id, id), eq(acts.projectId, params.projet)));
 	},
 
 	createScene: async ({ request, params }) => {
@@ -90,9 +93,10 @@ export const actions: Actions = {
 		});
 	},
 
-	updateScene: async ({ request }) => {
+	updateScene: async ({ request, params }) => {
 		const data = await request.formData();
-		const id = data.get('id') as string;
+		const id = data.get('id') as string | null;
+		if (!id) return;
 		const str = (key: string) => (data.get(key) as string)?.trim() || null;
 
 		await db
@@ -105,12 +109,14 @@ export const actions: Actions = {
 				dramaticStakes: str('dramaticStakes'),
 				status: (data.get('status') as string) || 'Idée',
 			})
-			.where(eq(scenes.id, id));
+			.where(and(eq(scenes.id, id), eq(scenes.projectId, params.projet)));
 	},
 
-	deleteScene: async ({ request }) => {
+	deleteScene: async ({ request, params }) => {
 		const data = await request.formData();
-		await db.delete(scenes).where(eq(scenes.id, data.get('id') as string));
+		const id = data.get('id') as string | null;
+		if (!id) return;
+		await db.delete(scenes).where(and(eq(scenes.id, id), eq(scenes.projectId, params.projet)));
 	},
 
 	reorderActs: async ({ request }) => {

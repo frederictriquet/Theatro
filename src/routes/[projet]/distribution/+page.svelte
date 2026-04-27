@@ -379,7 +379,7 @@
 	}
 
 	.group-title {
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 1.1rem;
 		color: var(--text);
 		transition: color 0.15s;

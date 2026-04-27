@@ -1,6 +1,8 @@
 <script lang="ts">
 	// Vue d'ensemble — [SPEC-1]
 	import { enhance } from '$app/forms';
+	import { createAiCaller } from '$lib/ai-client.svelte';
+	import { statusSlug, formatDate, silentEnhance } from '$lib/utils';
 
 	let { data } = $props();
 
@@ -11,10 +13,6 @@
 		'En révision',
 		'Terminée',
 	] as const;
-
-	function statusSlug(s: string) {
-		return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '-');
-	}
 
 	// ── Activité récente : fusion idées + répliques, triée par date ─
 	let recentActivity = $derived.by(() => {
@@ -48,11 +46,6 @@
 		saveTimer = setTimeout(() => formEl?.requestSubmit(), 1500);
 	}
 
-	// Pas d'update() → pas de re-render → focus conservé
-	function silentEnhance() {
-		return async () => {};
-	}
-
 	function immediateSubmit(e: Event) {
 		if (saveTimer) clearTimeout(saveTimer);
 		saveTimer = null;
@@ -60,43 +53,8 @@
 	}
 
 	// ── Assistance IA ─────────────────────────────────────────────
-	type AiResult =
-		| { format: 'text'; content: string }
-		| { format: 'list'; items: { content: string }[] }
-		| { format: 'script_blocks'; blocks: { type: string; character?: string; content: string }[] };
-
+	const ai = createAiCaller(data.project.id);
 	let aiPanel = $state(false);
-	let aiLoading = $state<string | null>(null);
-	let aiResult = $state<AiResult | null>(null);
-	let aiError = $state<string | null>(null);
-
-	async function callAi(action: string, context: Record<string, string> = {}) {
-		aiLoading = action;
-		aiResult = null;
-		aiError = null;
-		try {
-			const res = await fetch(`/${data.project.id}/ia`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ action, context }),
-			});
-			if (!res.ok) { aiError = await res.text(); return; }
-			const json = await res.json();
-			aiResult = json.result;
-		} catch (e) {
-			aiError = e instanceof Error ? e.message : 'Erreur réseau';
-		} finally {
-			aiLoading = null;
-		}
-	}
-
-	// ── Date ───────────────────────────────────────────────────────
-	function formatDate(date: Date | null) {
-		if (!date) return '';
-		return new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' }).format(
-			new Date(date)
-		);
-	}
 
 	// ── Couleur de bloc scène selon statut ─────────────────────────
 	const SCENE_STATUS_COLOR: Record<string, string> = {
@@ -267,18 +225,18 @@
 	{#if aiPanel}
 		<div class="ai-body">
 			<div class="ai-actions">
-				<button class="ai-btn" onclick={() => callAi('ov_analyze')} disabled={!!aiLoading}>
+				<button class="ai-btn" onclick={() => ai.callAi('ov_analyze')} disabled={!!ai.aiLoading}>
 					Analyser la pièce
 				</button>
-				<button class="ai-btn" onclick={() => callAi('ov_gaps')} disabled={!!aiLoading}>
+				<button class="ai-btn" onclick={() => ai.callAi('ov_gaps')} disabled={!!ai.aiLoading}>
 					Zones floues
 				</button>
 			</div>
-			{#if aiLoading}<div class="ai-spinner" aria-label="Chargement…"></div>{/if}
-			{#if aiError}<p class="ai-error">{aiError}</p>{/if}
-			{#if aiResult?.format === 'text'}
+			{#if ai.aiLoading}<div class="ai-spinner" role="status" aria-label="Chargement…"></div>{/if}
+			{#if ai.aiError}<p class="ai-error">{ai.aiError}</p>{/if}
+			{#if ai.aiResult?.format === 'text'}
 				<div class="ai-result">
-					<p class="ai-result-text">{aiResult.content}</p>
+					<p class="ai-result-text">{ai.aiResult.content}</p>
 				</div>
 			{/if}
 		</div>
@@ -306,7 +264,7 @@
 		border-bottom: 1px solid transparent;
 		color: var(--text);
 		flex: 1;
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 2rem;
 		font-weight: 400;
 		line-height: 1.2;
@@ -423,7 +381,7 @@
 	}
 
 	.char-name {
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 1rem;
 	}
 
@@ -531,7 +489,7 @@
 
 	.activity-content {
 		color: var(--text);
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 0.95rem;
 		line-height: 1.5;
 		display: -webkit-box;

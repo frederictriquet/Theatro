@@ -20,7 +20,7 @@ export const characters = sqliteTable('characters', {
 	id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
 	projectId: text('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
 	name: text('name').notNull(),
-	aliases: text('aliases'), // JSON array de strings
+	aliases: text('aliases'), // Chaîne séparée par des virgules ("surnom1, surnom2")
 	role: text('role'),
 	age: text('age'),
 	physicalDescription: text('physical_description'),

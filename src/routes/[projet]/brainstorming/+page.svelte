@@ -3,6 +3,8 @@
 	import { enhance } from '$app/forms';
 	import { invalidate } from '$app/navigation';
 	import { tick } from 'svelte';
+	import { createAiCaller } from '$lib/ai-client.svelte';
+	import { formatDate, silentEnhance } from '$lib/utils';
 
 	let { data } = $props();
 
@@ -96,7 +98,6 @@
 		}, 1500));
 	}
 
-	const silentEnhance = () => async () => {};
 	const refreshEnhance = () => () => invalidate('app:brainstorming');
 
 	// ── Ajout de tag inline ────────────────────────────────────────
@@ -122,15 +123,9 @@
 	let showArchived = $state(false);
 
 	// ── Assistance IA ─────────────────────────────────────────────
-	type AiResult =
-		| { format: 'text'; content: string }
-		| { format: 'list'; items: { content: string }[] }
-		| { format: 'script_blocks'; blocks: { type: string; character?: string; content: string }[] };
+	const ai = createAiCaller(data.project.id);
 
 	let aiPanel = $state(false);
-	let aiLoading = $state<string | null>(null);
-	let aiResult = $state<AiResult | null>(null);
-	let aiError = $state<string | null>(null);
 	let aiSelectedIdeaId = $state<string>('');
 
 	// ── Sélection → nouvelle note ──────────────────────────────
@@ -155,34 +150,6 @@
 		document.addEventListener('mousedown', onDocMousedown);
 		return () => document.removeEventListener('mousedown', onDocMousedown);
 	});
-
-	async function callAi(action: string, context: Record<string, string> = {}) {
-		aiLoading = action;
-		aiResult = null;
-		aiError = null;
-		try {
-			const res = await fetch(`/${data.project.id}/ia`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ action, context }),
-			});
-			if (!res.ok) { aiError = await res.text(); return; }
-			const json = await res.json();
-			aiResult = json.result;
-		} catch (e) {
-			aiError = e instanceof Error ? e.message : 'Erreur réseau';
-		} finally {
-			aiLoading = null;
-		}
-	}
-
-	// ── Formatage de date ──────────────────────────────────────────
-	function formatDate(date: Date | null) {
-		if (!date) return '';
-		return new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' }).format(
-			new Date(date)
-		);
-	}
 </script>
 
 <svelte:head>
@@ -402,31 +369,31 @@
 			</div>
 			<div class="ai-actions">
 				<button class="ai-btn"
-					onclick={() => callAi('bs_develop', { ideaContent: activeIdeas.find((i) => i.id === aiSelectedIdeaId)?.content ?? '' })}
-					disabled={!!aiLoading || !aiSelectedIdeaId}>
+					onclick={() => ai.callAi('bs_develop', { ideaContent: activeIdeas.find((i) => i.id === aiSelectedIdeaId)?.content ?? '' })}
+					disabled={!!ai.aiLoading || !aiSelectedIdeaId}>
 					Développe cette idée
 				</button>
 				<button class="ai-btn"
-					onclick={() => callAi('bs_connections', { ideaContent: activeIdeas.find((i) => i.id === aiSelectedIdeaId)?.content ?? '' })}
-					disabled={!!aiLoading || !aiSelectedIdeaId}>
+					onclick={() => ai.callAi('bs_connections', { ideaContent: activeIdeas.find((i) => i.id === aiSelectedIdeaId)?.content ?? '' })}
+					disabled={!!ai.aiLoading || !aiSelectedIdeaId}>
 					Connexions
 				</button>
-				<button class="ai-btn" onclick={() => callAi('bs_generate')} disabled={!!aiLoading}>
+				<button class="ai-btn" onclick={() => ai.callAi('bs_generate')} disabled={!!ai.aiLoading}>
 					Génère des idées
 				</button>
-				<button class="ai-btn" onclick={() => callAi('bs_group')} disabled={!!aiLoading}>
+				<button class="ai-btn" onclick={() => ai.callAi('bs_group')} disabled={!!ai.aiLoading}>
 					Regroupe et synthétise
 				</button>
 			</div>
-			{#if aiLoading}<div class="ai-spinner" aria-label="Chargement…"></div>{/if}
-			{#if aiError}<p class="ai-error">{aiError}</p>{/if}
-			{#if aiResult}
+			{#if ai.aiLoading}<div class="ai-spinner" role="status" aria-label="Chargement…"></div>{/if}
+			{#if ai.aiError}<p class="ai-error">{ai.aiError}</p>{/if}
+			{#if ai.aiResult}
 				<div class="ai-result-wrap" bind:this={aiResultWrapEl} onmouseup={onAiResultMouseup} role="presentation">
-					{#if aiResult.format === 'text'}
-						<p class="ai-result-text">{aiResult.content}</p>
-					{:else if aiResult.format === 'list'}
+					{#if ai.aiResult.format === 'text'}
+						<p class="ai-result-text">{ai.aiResult.content}</p>
+					{:else if ai.aiResult.format === 'list'}
 						<ul class="ai-result-list">
-							{#each aiResult.items as item}
+							{#each ai.aiResult.items as item}
 								<li class="ai-result-list-item">
 									<span class="ai-result-list-content">{item.content}</span>
 									<form method="POST" action="?/create" use:enhance={refreshEnhance}>

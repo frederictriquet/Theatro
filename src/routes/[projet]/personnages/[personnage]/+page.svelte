@@ -2,6 +2,8 @@
 	// Fiche personnage — [SPEC-5]
 	import { enhance } from '$app/forms';
 	import { invalidate, beforeNavigate, goto } from '$app/navigation';
+	import { createAiCaller } from '$lib/ai-client.svelte';
+	import { statusSlug } from '$lib/utils';
 
 	let { data } = $props();
 
@@ -14,10 +16,6 @@
 
 	let showAddRelation = $state(false);
 	let showDeleteConfirm = $state(false);
-
-	function statusSlug(s: string) {
-		return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '-');
-	}
 
 	// Déclenche une sauvegarde automatique 1.5s après la dernière frappe
 	function scheduleSave() {
@@ -39,35 +37,8 @@
 	});
 
 	// ── Assistance IA ─────────────────────────────────────────────
-	type AiResult =
-		| { format: 'text'; content: string }
-		| { format: 'list'; items: { content: string }[] }
-		| { format: 'script_blocks'; blocks: { type: string; character?: string; content: string }[] };
-
+	const ai = createAiCaller(data.project.id);
 	let aiPanel = $state(false);
-	let aiLoading = $state<string | null>(null);
-	let aiResult = $state<AiResult | null>(null);
-	let aiError = $state<string | null>(null);
-
-	async function callAi(action: string) {
-		aiLoading = action;
-		aiResult = null;
-		aiError = null;
-		try {
-			const res = await fetch(`/${data.project.id}/ia`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ action, context: { characterId: data.character.id } }),
-			});
-			if (!res.ok) { aiError = await res.text(); return; }
-			const json = await res.json();
-			aiResult = json.result;
-		} catch (e) {
-			aiError = e instanceof Error ? e.message : 'Erreur réseau';
-		} finally {
-			aiLoading = null;
-		}
-	}
 </script>
 
 <svelte:head>
@@ -342,24 +313,24 @@
 	{#if aiPanel}
 		<div class="ai-body">
 			<div class="ai-actions">
-				<button class="ai-btn" onclick={() => callAi('ch_deepen')} disabled={!!aiLoading}>
+				<button class="ai-btn" onclick={() => ai.callAi('ch_deepen', { characterId: data.character.id })} disabled={!!ai.aiLoading}>
 					Approfondis la psychologie
 				</button>
-				<button class="ai-btn" onclick={() => callAi('ch_contradiction')} disabled={!!aiLoading}>
+				<button class="ai-btn" onclick={() => ai.callAi('ch_contradiction', { characterId: data.character.id })} disabled={!!ai.aiLoading}>
 					Contradiction principale
 				</button>
-				<button class="ai-btn" onclick={() => callAi('ch_arc')} disabled={!!aiLoading}>
+				<button class="ai-btn" onclick={() => ai.callAi('ch_arc', { characterId: data.character.id })} disabled={!!ai.aiLoading}>
 					Arc scène par scène
 				</button>
-				<button class="ai-btn" onclick={() => callAi('ch_tensions')} disabled={!!aiLoading}>
+				<button class="ai-btn" onclick={() => ai.callAi('ch_tensions', { characterId: data.character.id })} disabled={!!ai.aiLoading}>
 					Tensions relationnelles
 				</button>
 			</div>
-			{#if aiLoading}<div class="ai-spinner" aria-label="Chargement…"></div>{/if}
-			{#if aiError}<p class="ai-error">{aiError}</p>{/if}
-			{#if aiResult?.format === 'text'}
+			{#if ai.aiLoading}<div class="ai-spinner" role="status" aria-label="Chargement…"></div>{/if}
+			{#if ai.aiError}<p class="ai-error">{ai.aiError}</p>{/if}
+			{#if ai.aiResult?.format === 'text'}
 				<div class="ai-result">
-					<p class="ai-result-text">{aiResult.content}</p>
+					<p class="ai-result-text">{ai.aiResult.content}</p>
 				</div>
 			{/if}
 		</div>
@@ -423,7 +394,7 @@
 		border-top: 1px solid var(--border);
 		padding: 24px 0;
 	}
-	.fiche-section--muted { opacity: 0.5; }
+
 
 	.section-header-row {
 		display: flex;
@@ -503,7 +474,7 @@
 	}
 
 	.relation-target {
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 1rem;
 		color: var(--accent);
 		flex-shrink: 0;
@@ -573,7 +544,7 @@
 	.crosslink-content {
 		flex: 1;
 		color: var(--text);
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 0.95rem;
 		white-space: nowrap;
 		overflow: hidden;
@@ -611,7 +582,7 @@
 	}
 
 	.scene-title-text {
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 0.95rem;
 		color: var(--text);
 	}
@@ -645,7 +616,7 @@
 	}
 
 	.dist-comedian {
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 1rem;
 		flex: 1;
 		color: var(--text);

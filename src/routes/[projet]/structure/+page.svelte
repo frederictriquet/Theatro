@@ -2,6 +2,8 @@
 	// Structure — Actes & Scènes [SPEC-4]
 	import { enhance } from '$app/forms';
 	import { invalidate } from '$app/navigation';
+	import { createAiCaller } from '$lib/ai-client.svelte';
+	import { statusSlug, silentEnhance } from '$lib/utils';
 
 	let { data } = $props();
 
@@ -140,11 +142,6 @@
 		saveTimers.set(id, setTimeout(() => { formEl.requestSubmit(); saveTimers.delete(id); }, 1500));
 	}
 
-	// Enhance silencieux : pas d'update() ni d'invalidate() → pas de re-render → focus conservé
-	function silentEnhance() {
-		return async () => {};
-	}
-
 	function refreshEnhance() {
 		return async ({ update }: { update: () => Promise<void> }) => {
 			await update();
@@ -155,41 +152,10 @@
 	// ── Statuts de scène ───────────────────────────────────────────
 	const SCENE_STATUSES = ['Idée', 'Esquissée', 'Développée', 'Finalisée'] as const;
 
-	function statusSlug(status: string) {
-		return status.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '-');
-	}
-
 	// ── Assistance IA ─────────────────────────────────────────────
-	type AiResult =
-		| { format: 'text'; content: string }
-		| { format: 'list'; items: { content: string }[] }
-		| { format: 'script_blocks'; blocks: { type: string; character?: string; content: string }[] };
-
+	const ai = createAiCaller(data.project.id);
 	let aiPanel = $state(false);
-	let aiLoading = $state<string | null>(null);
-	let aiResult = $state<AiResult | null>(null);
-	let aiError = $state<string | null>(null);
 	let aiSelectedSceneId = $state<string>('');
-
-	async function callAi(action: string, context: Record<string, string> = {}) {
-		aiLoading = action;
-		aiResult = null;
-		aiError = null;
-		try {
-			const res = await fetch(`/${data.project.id}/ia`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ action, context }),
-			});
-			if (!res.ok) { aiError = await res.text(); return; }
-			const json = await res.json();
-			aiResult = json.result;
-		} catch (e) {
-			aiError = e instanceof Error ? e.message : 'Erreur réseau';
-		} finally {
-			aiLoading = null;
-		}
-	}
 </script>
 
 <svelte:head>
@@ -510,30 +476,30 @@
 				</select>
 			</div>
 			<div class="ai-actions">
-				<button class="ai-btn" onclick={() => callAi('st_balance')} disabled={!!aiLoading}>
+				<button class="ai-btn" onclick={() => ai.callAi('st_balance')} disabled={!!ai.aiLoading}>
 					Équilibre dramatique
 				</button>
-				<button class="ai-btn" onclick={() => callAi('st_missing')} disabled={!!aiLoading}>
+				<button class="ai-btn" onclick={() => ai.callAi('st_missing')} disabled={!!ai.aiLoading}>
 					Que manque-t-il ?
 				</button>
-				<button class="ai-btn" onclick={() => callAi('st_alternative')} disabled={!!aiLoading}>
+				<button class="ai-btn" onclick={() => ai.callAi('st_alternative')} disabled={!!ai.aiLoading}>
 					Découpage alternatif
 				</button>
 				<button class="ai-btn"
-					onclick={() => callAi('st_develop', { sceneId: aiSelectedSceneId })}
-					disabled={!!aiLoading || !aiSelectedSceneId}>
+					onclick={() => ai.callAi('st_develop', { sceneId: aiSelectedSceneId })}
+					disabled={!!ai.aiLoading || !aiSelectedSceneId}>
 					Développe cette scène
 				</button>
 			</div>
-			{#if aiLoading}<div class="ai-spinner" aria-label="Chargement…"></div>{/if}
-			{#if aiError}<p class="ai-error">{aiError}</p>{/if}
-			{#if aiResult}
+			{#if ai.aiLoading}<div class="ai-spinner" role="status" aria-label="Chargement…"></div>{/if}
+			{#if ai.aiError}<p class="ai-error">{ai.aiError}</p>{/if}
+			{#if ai.aiResult}
 				<div class="ai-result">
-					{#if aiResult.format === 'text'}
-						<p class="ai-result-text">{aiResult.content}</p>
-					{:else if aiResult.format === 'list'}
+					{#if ai.aiResult.format === 'text'}
+						<p class="ai-result-text">{ai.aiResult.content}</p>
+					{:else if ai.aiResult.format === 'list'}
 						<ul class="ai-result-list">
-							{#each aiResult.items as item}
+							{#each ai.aiResult.items as item}
 								<li class="ai-result-list-item">
 									<span class="ai-result-list-content">{item.content}</span>
 								</li>
@@ -614,7 +580,7 @@
 		background: transparent;
 		border: none;
 		color: var(--text);
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 1.15rem;
 		outline: none;
 		padding: 0;

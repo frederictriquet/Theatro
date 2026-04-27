@@ -121,7 +121,7 @@
 	.back-link:hover { color: var(--text); }
 
 	.projet-title {
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 1rem;
 		line-height: 1.3;
 		color: var(--text);

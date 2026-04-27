@@ -79,7 +79,7 @@
 	}
 
 	.character-name {
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 1.1rem;
 		flex: 1;
 	}

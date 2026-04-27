@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Page d'accueil — liste des projets [SPEC-1]
 	import { enhance } from '$app/forms';
+	import { statusSlug } from '$lib/utils';
 
 	let { data } = $props();
 
@@ -10,14 +11,6 @@
 		'En révision',
 		'Terminée',
 	] as const;
-
-	// Slugifie le statut pour la classe CSS
-	function statusClass(status: string) {
-		return status
-			.toLowerCase()
-			.replace(/'/g, '')
-			.replace(/\s+/g, '-');
-	}
 
 	let activeProjects = $derived(data.projects.filter((p) => !p.archived));
 	let archivedProjects = $derived(data.projects.filter((p) => p.archived));
@@ -95,7 +88,7 @@
 				<li class="project-card">
 					<a href="/{project.id}/vue-ensemble" class="project-main">
 						<span class="project-title">{project.title}</span>
-						<span class="status-badge status-badge--{statusClass(project.status)}">
+						<span class="status-badge status-badge--{statusSlug(project.status)}">
 							{project.status}
 						</span>
 					</a>
@@ -254,7 +247,7 @@
 	}
 
 	.project-title {
-		font-family: var(--font-lit);
+		font-family: var(--font-ui);
 		font-size: 1.15rem;
 		flex: 1;
 	}
