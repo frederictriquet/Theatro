@@ -23,7 +23,7 @@
 		"@types/node": "^20",
 		"drizzle-kit": "^0.31.10",
 		"drizzle-orm": "^0.45.2",
-		"svelte": "^5.55.2",
+		"svelte": "^5.55.7",
 		"svelte-check": "^4.4.6",
 		"typescript": "^6.0.2",
 		"vite": "^8.0.7"
